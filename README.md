@@ -1,5 +1,10 @@
 # JADX MCP server
 
+This server runs the JADX decompiler headlessly so AI assistants can inspect
+Android APKs and DEX files through the Model Context Protocol (MCP). Use it to
+search decompiled Java code, find references to methods and fields, or inspect
+an app's manifest and resources.
+
 ## Build
 
 Requires JDK **21+** and Maven **3.9**.
