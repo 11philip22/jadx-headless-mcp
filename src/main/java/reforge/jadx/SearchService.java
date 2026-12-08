@@ -32,6 +32,7 @@ final class SearchService implements JadxServices.Search {
         Map<String, Identity> matches = new LinkedHashMap<>();
         List<SearchFailure> failures = new ArrayList<>();
         Set<String> searchedSources = new HashSet<>();
+        Set<String> reported = new HashSet<>();
         for (ClassNode cls : selected) {
             List<String> texts = new ArrayList<>();
             if (scopes.contains("class")) texts.addAll(List.of(cls.getFullName(), cls.getRawName()));
@@ -44,13 +45,14 @@ final class SearchService implements JadxServices.Search {
                 Identity match = JadxNodes.describe(cls);
                 matches.putIfAbsent(match.originalId(), match);
             }
-            ClassNode top = cls.getTopParentClass();
-            if (scopes.contains("code") && searchedSources.add(top.getRawName())) try {
+            if (!scopes.contains("code")) continue;
+            ClassNode top = JadxNodes.sourceOwner(cls);
+            if (searchedSources.add(top.getRawName())) try {
                 if (WorkerJson.fold(decompiler.source(top).getCodeStr()).contains(term)) {
                     Identity match = JadxNodes.describe(top);
                     matches.putIfAbsent(match.originalId(), match);
                 }
-                List<String> errors = decompiler.sourceErrors(top);
+                List<String> errors = decompiler.sourceErrors(top, reported);
                 if (!errors.isEmpty()) failures.add(new SourceErrors(top.getRawName(), errors));
             } catch (Exception ex) { failures.add(new SourceFailure(top.getRawName(), ex.getMessage())); }
         }

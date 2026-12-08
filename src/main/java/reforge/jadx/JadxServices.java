@@ -21,7 +21,7 @@ final class JadxServices {
         ClassSource classSource(String name, boolean numbered);
         MethodSource methodSource(MethodRequest request);
         ICodeInfo source(ClassNode cls);
-        List<String> sourceErrors(ClassNode cls);
+        List<String> sourceErrors(ClassNode cls, Set<String> reported);
         List<Variable> variables(ICodeInfo code);
         SortedMap<Integer, Target> lineTargets(ICodeInfo code);
         CacheStats cacheStats() throws IOException;

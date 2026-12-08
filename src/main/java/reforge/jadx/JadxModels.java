@@ -49,8 +49,8 @@ final class JadxModels {
     record Methods(List<Identity> methods) {}
     record Fields(List<Identity> fields) {}
     record Smali(Identity identity, String smali) {}
-    record ClassSource(Identity identity, String code) {}
-    record MethodSource(Identity identity, String code, List<String> analysisErrors) {}
+    record ClassSource(Identity identity, String code, List<String> analysisErrors) {}
+    record MethodSource(Identity identity, String code, List<String> analysisErrors, boolean smali) {}
     interface SearchFailure {}
     record SourceErrors(String className, List<String> errors) implements SearchFailure {}
     record SourceFailure(String className, String error) implements SearchFailure {}

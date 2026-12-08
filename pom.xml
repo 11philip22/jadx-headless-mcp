@@ -53,6 +53,24 @@
       <artifactId>jadx-dex-input</artifactId>
       <version>${jadx.version}</version>
     </dependency>
+    <!-- Use the same signature formatter as the bundled DEX disassembler. -->
+    <dependency>
+      <groupId>com.android.tools.smali</groupId>
+      <artifactId>smali-baksmali</artifactId>
+      <version>3.0.9</version>
+      <exclusions>
+        <exclusion>
+          <groupId>com.beust</groupId>
+          <artifactId>jcommander</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.11.4</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>io.github.skylot</groupId>
       <artifactId>jadx-apkm-input</artifactId>
@@ -90,6 +108,15 @@
       </resource>
     </resources>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <!-- The recovery fixtures intentionally trigger JADX error stack traces. -->
+          <redirectTestOutputToFile>true</redirectTestOutputToFile>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>

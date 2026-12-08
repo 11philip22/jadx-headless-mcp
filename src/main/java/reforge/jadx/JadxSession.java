@@ -34,9 +34,13 @@ final class JadxSession implements AutoCloseable {
         int threads = Integer.parseInt(System.getenv().getOrDefault("REFORGE_JADX_THREADS", "2"));
         if (threads < 1) throw new IllegalArgumentException("REFORGE_JADX_THREADS must be positive");
         args.setThreadsCount(threads);
+        // Method queries need synthetic accessors to retain their own Java declarations.
+        args.setInlineMethods(false);
+        args.setCodeWriterProvider(SourceDiagnostics.Writer::new);
         args.setInputFiles(files);
         args.setCodeData(JadxEditStore.codeData(edits.committed()));
         decompiler = new JadxDecompiler(args);
+        decompiler.addCustomPass(new SourceDiagnostics());
         long started = System.nanoTime();
         Path log = directory.resolve("worker.log");
         try {

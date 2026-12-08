@@ -6,31 +6,33 @@ import java.io.IOException;
 import jadx.api.*;
 import jadx.api.metadata.ICodeAnnotation;
 import jadx.api.metadata.annotations.*;
-import jadx.core.dex.attributes.AType;
 import jadx.core.dex.nodes.*;
 
 /** On-demand source and metadata; cache operations go through the cache owner. */
 final class DecompilerService implements JadxServices.Decompiler {
     private final JadxNodes nodes;
     private final JadxCodeCache cache;
+    private final MethodDeclarations declarations = new MethodDeclarations();
     DecompilerService(JadxNodes nodes, JadxCodeCache cache) { this.nodes = nodes; this.cache = cache; }
 
     @Override public ICodeInfo source(ClassNode cls) {
-        ClassNode top = cls.getTopParentClass();
+        ClassNode top = JadxNodes.sourceOwner(cls);
         cache.recordRequest(top.getRawName());
         ICodeInfo code = top.decompile();
-        if (WorkerJson.strip(code.getCodeStr()).isEmpty() || !code.hasMetadata()) throw new IllegalStateException("No source available for " + cls.getRawName());
+        if (!code.hasMetadata() || code.getCodeStr().isBlank()) {
+            String reason = code.hasMetadata() ? "Empty Java source" : "Missing Java source metadata";
+            Set<String> details = SourceDiagnostics.errors(top);
+            throw new IllegalStateException(reason + " for " + top.getRawName()
+                    + (details.isEmpty() ? "" : ": " + String.join("\n", details)));
+        }
         return code;
     }
 
-    @Override public List<String> sourceErrors(ClassNode cls) {
+    @Override public List<String> sourceErrors(ClassNode cls, Set<String> reported) {
         List<String> errors = new ArrayList<>();
-        Deque<ICodeNode> pending = new ArrayDeque<>(List.of(cls.getTopParentClass()));
-        while (!pending.isEmpty()) {
-            ICodeNode node = pending.removeLast();
-            node.getAll(AType.JADX_ERROR).forEach(e -> errors.add(e.toString()));
-            if (node instanceof ClassNode c) { pending.addAll(c.getInnerClasses()); pending.addAll(c.getMethods()); }
-        }
+        SourceDiagnostics.rendered(cls).forEach((id, problems) -> {
+            if (reported.add(id)) errors.add(id + ": " + String.join("\n", problems));
+        });
         return errors;
     }
 
@@ -43,15 +45,28 @@ final class DecompilerService implements JadxServices.Decompiler {
             for (String line : WorkerJson.lines(text)) numberedLines.add((numberedLines.size() + 1) + ": " + line);
             text = String.join("\n", numberedLines);
         }
-        return new ClassSource(JadxNodes.describe(cls), text);
+        return new ClassSource(JadxNodes.describe(cls), text, sourceErrors(cls, new HashSet<>()));
     }
 
     @Override public MethodSource methodSource(MethodRequest request) {
         MethodNode method = nodes.method(request);
-        source(method.getParentClass());
-        String text = method.getCodeStr();
-        if (WorkerJson.strip(text).isEmpty()) throw new IllegalStateException("Method has no rendered source (possibly inlined or suppressed); inspect class or smali");
-        return new MethodSource(JadxNodes.describe(method), text, sourceErrors(method.getParentClass()));
+        Identity id = JadxNodes.describe(method);
+        Set<String> problems = new LinkedHashSet<>();
+        try {
+            ICodeInfo code = source(method.getParentClass());
+            problems.addAll(SourceDiagnostics.rendered(method.getParentClass()).getOrDefault(id.originalId(), List.of()));
+            if (problems.isEmpty()) return new MethodSource(id, declarations.extract(method, code), List.of(), false);
+        } catch (Exception | StackOverflowError failure) {
+            problems.addAll(SourceDiagnostics.of(method));
+            problems.addAll(SourceDiagnostics.errors(method));
+            problems.add("Java source unavailable: " + failure);
+        }
+        try {
+            return new MethodSource(id, ClassService.methodSmali(method), List.copyOf(problems), true);
+        } catch (Exception failure) {
+            throw new IllegalStateException(id.originalId() + ": " + String.join("\n", problems)
+                    + "\nDisassembly failed: " + failure, failure);
+        }
     }
 
     @Override public CacheStats cacheStats() throws IOException { return cache.stats(); }

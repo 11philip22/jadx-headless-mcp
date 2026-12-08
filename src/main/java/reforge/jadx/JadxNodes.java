@@ -10,9 +10,17 @@ final class JadxNodes {
     private final JadxSession session;
     JadxNodes(JadxSession session) { this.session = session; }
 
+    static ClassNode sourceOwner(ClassNode cls) {
+        return cls.root().getDecompiler().getJavaNodeByRef(cls).getTopParentClass().getClassNode();
+    }
+
     ClassNode cls(String name) {
         ClassNode node = session.classes().get(name);
-        return node != null ? node : one(session.classes().values().stream().filter(c -> c.getFullName().equals(name)).toList(), "class");
+        if (node != null) return node;
+        var classes = session.classes().values();
+        List<ClassNode> matches = classes.stream().filter(c -> c.getFullName().equals(name)).toList();
+        if (matches.isEmpty()) matches = classes.stream().filter(c -> c.getClassInfo().getFullName().equals(name)).toList();
+        return one(matches, "class '" + name + "'");
     }
 
     static Identity describe(ICodeNode node) {
@@ -54,7 +62,9 @@ final class JadxNodes {
     }
 
     MethodNode method(MethodRequest request) {
-        return one(methods(request.className(), request.methodName(), request.signature()), "method");
+        String query = request.className() + "->" + request.methodName()
+                + (request.signature() == null ? "" : " [" + request.signature() + "]");
+        return one(methods(request.className(), request.methodName(), request.signature()), "method '" + query + "'");
     }
 
     static boolean inPackage(String name, String pkg) { return name.equals(pkg) || name.startsWith(pkg + "."); }

@@ -45,10 +45,13 @@ final class JadxTools {
             {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
             """, a -> worker.classes().packageTree());
         add("get_class_source",
-            "Return class source (inner classes return their enclosing source). Read current numbered source before line edits.",
+            "Return class source (inner classes return their enclosing source). For incomplete methods use get_method_by_name for disassembly. Read current numbered source before line edits.",
             """
             {"type": "object", "properties": {"class_name": {"type": "string"}, "with_line_numbers": {"type": "boolean", "default": false}}, "required": ["class_name"], "additionalProperties": false}
-            """, a -> WorkerJson.obj("response", worker.decompiler().classSource(a.string("class_name"), a.bool("with_line_numbers", false)).code()));
+            """, a -> {
+                ClassSource source = worker.decompiler().classSource(a.string("class_name"), a.bool("with_line_numbers", false));
+                return withSourceErrors(WorkerJson.obj("response", source.code()), source);
+            });
         add("get_methods_of_class",
             "List methods with stable original IDs and overload signatures, without decompiling.",
             """
@@ -65,7 +68,7 @@ final class JadxTools {
             {"type": "object", "properties": {"class_name": {"type": "string"}}, "required": ["class_name"], "additionalProperties": false}
             """, a -> worker.classes().smali(a.string("class_name")));
         add("get_method_by_name",
-            "Retrieve method source; pass a short ID or method_signature such as (I)V for overloads.",
+            "Retrieve method source, with source_format=smali and analysis_errors when Java is incomplete. Pass a short ID or method_signature such as (I)V for overloads.",
             """
             {"type": "object", "properties": {"class_name": {"type": "string"}, "method_name": {"type": "string"}, "method_signature": {"type": ["string", "null"], "default": null}}, "required": ["class_name", "method_name"], "additionalProperties": false}
             """, a -> worker.decompiler().methodSource(a.method(false)));
@@ -197,10 +200,12 @@ final class JadxTools {
     }
 
     private static McpSchema.CallToolResult failure(Exception ex) {
-        ex.printStackTrace(System.err);
         String type = ex instanceof Candidates ? "IllegalArgumentException" : ex.getClass().getSimpleName();
         String message = ex.getMessage();
-        if (ex instanceof Candidates candidates) message += WIRE.toJson(candidates.candidates());
+        if (ex instanceof Candidates candidates) {
+            message += WIRE.toJson(candidates.candidates());
+            System.err.println(type + ": " + message);
+        } else ex.printStackTrace(System.err);
         return McpSchema.CallToolResult.builder().isError(true).addTextContent(type + ": " + message).build();
     }
 
@@ -233,7 +238,7 @@ final class JadxTools {
                 String key = entry.getKey();
                 String location = path.isEmpty() ? key : path + "." + key;
                 boolean source = switch (key) {
-                    case "code", "smali", "xml", "verified_source" -> true;
+                    case "code", "smali", "xml", "verified_source", "response" -> true;
                     case "content" -> new JsonPrimitive("text").equals(object.get("encoding"));
                     default -> false;
                 };
@@ -259,6 +264,11 @@ final class JadxTools {
         return false;
     }
 
+    private static JsonObject withSourceErrors(JsonObject encoded, ClassSource source) {
+        if (!source.analysisErrors().isEmpty()) encoded.add("analysis_errors", WIRE.toJsonTree(source.analysisErrors()));
+        return encoded;
+    }
+
     private static JsonObject encode(Object value) {
         if (value instanceof Page<?> page) {
             JsonArray items = new JsonArray();
@@ -266,8 +276,12 @@ final class JadxTools {
             return WorkerJson.obj("items", items, "total", page.total(), "offset", page.offset(), "count", page.count());
         }
         if (value instanceof Smali result) return WorkerJson.extend(encode(result.identity()), "smali", result.smali());
-        if (value instanceof ClassSource result) return WorkerJson.extend(encode(result.identity()), "code", result.code());
-        if (value instanceof MethodSource result) return WorkerJson.extend(encode(result.identity()), "code", result.code(), "analysis_errors", result.analysisErrors());
+        if (value instanceof ClassSource result) return withSourceErrors(WorkerJson.extend(encode(result.identity()), "code", result.code()), result);
+        if (value instanceof MethodSource result) {
+            JsonObject encoded = WorkerJson.extend(encode(result.identity()), "code", result.code(), "analysis_errors", result.analysisErrors());
+            if (result.smali()) encoded.addProperty("source_format", "smali");
+            return encoded;
+        }
         if (value instanceof SearchResult result) {
             JsonArray failures = new JsonArray();
             for (SearchFailure failure : result.partialFailures()) failures.add(encode(failure));
